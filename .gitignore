@@ -2,3 +2,11 @@
 **/.env
 **/.env.*
 !**/.env.example
+
+# Generated build output
+**/dist/
+**/coverage/
+
+# TypeScript build cache
+**/*.tsbuildinfo
+.env
