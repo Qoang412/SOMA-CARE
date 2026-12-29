@@ -15,6 +15,9 @@ import {
 } from './schemas/attendance.schema.js';
 
 import { Student } from '../students/schemas/student.schema.js';
+import { School } from '../schools/schemas/school.schema.js';
+import { SchoolStatus } from '../schools/enums/school-status.enum.js';
+
 import { UsersService } from '../users/users.service.js';
 import { UserRole } from '../users/enums/user-role.enum.js';
 import { CreateAttendanceDto } from './dto/create-attendance.dto.js';
@@ -27,6 +30,9 @@ export class AttendanceService {
 
     @InjectModel(Student.name)
     private readonly studentModel: Model<Student>,
+
+    @InjectModel(School.name)
+    private readonly schoolModel: Model<School>,
 
     private readonly usersService: UsersService,
   ) {}
@@ -51,13 +57,44 @@ export class AttendanceService {
       );
     }
 
-    if (!user.schoolId) {
+    if (user.role === UserRole.TEACHER && !user.schoolId) {
       throw new ForbiddenException(
         'Your account is not assigned to a school',
       );
     }
 
     return user;
+  }
+
+  private resolveSchoolId(
+    staff: { role: UserRole; schoolId?: Types.ObjectId },
+    requestedSchoolId?: string,
+  ): Types.ObjectId {
+    if (staff.role === UserRole.TEACHER) {
+      const assignedSchoolId = staff.schoolId!;
+
+      if (
+        requestedSchoolId &&
+        requestedSchoolId !== assignedSchoolId.toString()
+      ) {
+        throw new ForbiddenException(
+          'You can only manage attendance in your assigned school',
+        );
+      }
+
+      return assignedSchoolId;
+    }
+
+    if (
+      !requestedSchoolId ||
+      !Types.ObjectId.isValid(requestedSchoolId)
+    ) {
+      throw new BadRequestException(
+        'Administrators must provide a valid schoolId',
+      );
+    }
+
+    return new Types.ObjectId(requestedSchoolId);
   }
 
   private validateAttendanceDate(date: string): void {
@@ -89,17 +126,33 @@ export class AttendanceService {
       throw new NotFoundException('Invalid student ID');
     }
 
-    const schoolId = staff.schoolId!;
+    const schoolId = this.resolveSchoolId(staff, dto.schoolId);
 
-    const student = await this.studentModel.findOne({
-      _id: dto.studentId,
-      schoolId,
-      isActive: true,
-    }).exec();
+    const school = await this.schoolModel
+      .findOne({
+        _id: schoolId,
+        isActive: true,
+        status: SchoolStatus.APPROVED,
+      })
+      .exec();
+
+    if (!school) {
+      throw new ForbiddenException(
+        'Attendance can only be recorded for active, approved schools',
+      );
+    }
+
+    const student = await this.studentModel
+      .findOne({
+        _id: dto.studentId,
+        schoolId,
+        isActive: true,
+      })
+      .exec();
 
     if (!student) {
       throw new NotFoundException(
-        'Active student not found in your school',
+        'Active student not found in the selected school',
       );
     }
 
@@ -130,17 +183,34 @@ export class AttendanceService {
   async findByDate(
     date: string,
     userId: string,
+    requestedSchoolId?: string,
   ): Promise<AttendanceDocument[]> {
     const staff = await this.getAuthorizedStaff(userId);
 
     this.validateAttendanceDate(date);
 
+    const schoolId = this.resolveSchoolId(
+      staff,
+      requestedSchoolId,
+    );
+
+    const school = await this.schoolModel
+      .findById(schoolId)
+      .exec();
+
+    if (!school) {
+      throw new NotFoundException('School not found');
+    }
+
     return this.attendanceModel
       .find({
-        schoolId: staff.schoolId,
+        schoolId,
         date,
       })
-      .populate('studentId', 'firstName lastName admissionNumber className')
+      .populate(
+        'studentId',
+        'firstName lastName admissionNumber className',
+      )
       .sort({ createdAt: -1 })
       .exec();
   }

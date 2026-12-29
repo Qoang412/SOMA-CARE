@@ -4,6 +4,7 @@ import {
   Get,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -43,11 +44,13 @@ export class AttendanceController {
   @Get(':date')
   findByDate(
     @Param('date') date: string,
+    @Query('schoolId') schoolId: string | undefined,
     @Req() req: AuthenticatedRequest,
   ) {
     return this.attendanceService.findByDate(
       date,
       req.user.id,
+      schoolId,
     );
   }
 }

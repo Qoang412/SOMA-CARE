@@ -2,6 +2,7 @@ import {
   IsDateString,
   IsEnum,
   IsMongoId,
+  IsOptional,
 } from 'class-validator';
 
 import { AttendanceStatus } from '../schemas/attendance.schema.js';
@@ -15,4 +16,8 @@ export class CreateAttendanceDto {
 
   @IsEnum(AttendanceStatus)
   status: AttendanceStatus;
+
+  @IsOptional()
+  @IsMongoId()
+  schoolId?: string;
 }

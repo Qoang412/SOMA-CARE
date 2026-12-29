@@ -14,6 +14,7 @@ import {
 } from './schemas/student.schema.js';
 
 import { School } from '../schools/schemas/school.schema.js';
+import { SchoolStatus } from '../schools/enums/school-status.enum.js';
 import { UsersService } from '../users/users.service.js';
 import { UserRole } from '../users/enums/user-role.enum.js';
 import { CreateStudentDto } from './dto/create-student.dto.js';
@@ -84,11 +85,15 @@ export class StudentsService {
     }
 
     const school = await this.schoolModel
-      .findOne({ _id: schoolId, isActive: true })
+      .findOne({
+        _id: schoolId,
+        isActive: true,
+        status: SchoolStatus.APPROVED,
+      })
       .exec();
 
     if (!school) {
-      throw new NotFoundException('School not found or inactive');
+      throw new NotFoundException('School not found, inactive, or not approved');
     }
 
     let guardianId: Types.ObjectId | undefined;

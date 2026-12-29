@@ -9,8 +9,13 @@ import {
 import { Types } from 'mongoose';
 
 import { AttendanceService } from './attendance.service.js';
-import { Attendance, AttendanceStatus } from './schemas/attendance.schema.js';
+import {
+  Attendance,
+  AttendanceStatus,
+} from './schemas/attendance.schema.js';
 import { Student } from '../students/schemas/student.schema.js';
+import { School } from '../schools/schemas/school.schema.js';
+import { SchoolStatus } from '../schools/enums/school-status.enum.js';
 import { UsersService } from '../users/users.service.js';
 import { UserRole } from '../users/enums/user-role.enum.js';
 
@@ -18,10 +23,18 @@ describe('AttendanceService', () => {
   let service: AttendanceService;
 
   const userId = '650000000000000000000001';
+
   const schoolId = new Types.ObjectId(
     '650000000000000000000002',
   );
+
   const studentId = '650000000000000000000003';
+
+  const mockSchool = {
+    _id: schoolId,
+    isActive: true,
+    status: SchoolStatus.APPROVED,
+  };
 
   const mockAttendanceModel = {
     create: vi.fn(),
@@ -30,6 +43,11 @@ describe('AttendanceService', () => {
 
   const mockStudentModel = {
     findOne: vi.fn(),
+  };
+
+  const mockSchoolModel = {
+    findOne: vi.fn(),
+    findById: vi.fn(),
   };
 
   const mockUsersService = {
@@ -60,6 +78,14 @@ describe('AttendanceService', () => {
 
     mockUsersService.findById.mockResolvedValue(mockStaff);
 
+    mockSchoolModel.findOne.mockReturnValue({
+      exec: vi.fn().mockResolvedValue(mockSchool),
+    });
+
+    mockSchoolModel.findById.mockReturnValue({
+      exec: vi.fn().mockResolvedValue(mockSchool),
+    });
+
     mockStudentModel.findOne.mockReturnValue({
       exec: vi.fn().mockResolvedValue(mockStudent),
     });
@@ -72,25 +98,32 @@ describe('AttendanceService', () => {
       recordedBy: new Types.ObjectId(userId),
     });
 
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        AttendanceService,
-        {
-          provide: getModelToken(Attendance.name),
-          useValue: mockAttendanceModel,
-        },
-        {
-          provide: getModelToken(Student.name),
-          useValue: mockStudentModel,
-        },
-        {
-          provide: UsersService,
-          useValue: mockUsersService,
-        },
-      ],
-    }).compile();
+    const module: TestingModule =
+      await Test.createTestingModule({
+        providers: [
+          AttendanceService,
+          {
+            provide: getModelToken(Attendance.name),
+            useValue: mockAttendanceModel,
+          },
+          {
+            provide: getModelToken(Student.name),
+            useValue: mockStudentModel,
+          },
+          {
+            provide: getModelToken(School.name),
+            useValue: mockSchoolModel,
+          },
+          {
+            provide: UsersService,
+            useValue: mockUsersService,
+          },
+        ],
+      }).compile();
 
-    service = module.get<AttendanceService>(AttendanceService);
+    service = module.get<AttendanceService>(
+      AttendanceService,
+    );
   });
 
   it('should be defined', () => {
@@ -99,6 +132,18 @@ describe('AttendanceService', () => {
 
   it('should record attendance for an authorized teacher', async () => {
     await service.create(dto, userId);
+
+    expect(mockSchoolModel.findOne).toHaveBeenCalledWith({
+      _id: schoolId,
+      isActive: true,
+      status: SchoolStatus.APPROVED,
+    });
+
+    expect(mockStudentModel.findOne).toHaveBeenCalledWith({
+      _id: studentId,
+      schoolId,
+      isActive: true,
+    });
 
     expect(mockAttendanceModel.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -111,15 +156,34 @@ describe('AttendanceService', () => {
     );
   });
 
-  it('should allow an administrator to record attendance', async () => {
+  it('should allow an administrator to record attendance for a selected school', async () => {
     mockUsersService.findById.mockResolvedValue({
       ...mockStaff,
       role: UserRole.ADMIN,
+      schoolId: undefined,
+    });
+
+    await expect(
+      service.create(
+        {
+          ...dto,
+          schoolId: schoolId.toString(),
+        },
+        userId,
+      ),
+    ).resolves.toBeDefined();
+  });
+
+  it('should reject administrators without a school ID', async () => {
+    mockUsersService.findById.mockResolvedValue({
+      ...mockStaff,
+      role: UserRole.ADMIN,
+      schoolId: undefined,
     });
 
     await expect(
       service.create(dto, userId),
-    ).resolves.toBeDefined();
+    ).rejects.toThrow(BadRequestException);
   });
 
   it('should reject students attempting to record attendance', async () => {
@@ -144,7 +208,7 @@ describe('AttendanceService', () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it('should reject staff without an assigned school', async () => {
+  it('should reject teachers without an assigned school', async () => {
     mockUsersService.findById.mockResolvedValue({
       ...mockStaff,
       schoolId: undefined,
@@ -155,7 +219,24 @@ describe('AttendanceService', () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it('should reject an invalid attendance date', async () => {
+  it('should reject teachers requesting another school', async () => {
+    const anotherSchoolId =
+      '650000000000000000000004';
+
+    await expect(
+      service.create(
+        {
+          ...dto,
+          schoolId: anotherSchoolId,
+        },
+        userId,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    expect(mockAttendanceModel.create).not.toHaveBeenCalled();
+  });
+
+  it('should reject invalid attendance dates', async () => {
     await expect(
       service.create(
         { ...dto, date: '2026-02-30' },
@@ -164,7 +245,7 @@ describe('AttendanceService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('should reject a student outside the staff member school', async () => {
+  it('should reject a student outside the teacher school', async () => {
     mockStudentModel.findOne.mockReturnValue({
       exec: vi.fn().mockResolvedValue(null),
     });
@@ -176,6 +257,24 @@ describe('AttendanceService', () => {
     expect(mockAttendanceModel.create).not.toHaveBeenCalled();
   });
 
+  it('should reject attendance for an unapproved school', async () => {
+    // MongoDB should return null when the school is not active and approved.
+    mockSchoolModel.findOne.mockReturnValue({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+
+    await expect(
+      service.create(dto, userId),
+    ).rejects.toThrow(ForbiddenException);
+
+    expect(mockSchoolModel.findOne).toHaveBeenCalledWith({
+      _id: schoolId,
+      isActive: true,
+      status: SchoolStatus.APPROVED,
+    });
+
+    expect(mockAttendanceModel.create).not.toHaveBeenCalled();
+  });
   it('should reject duplicate attendance records', async () => {
     mockAttendanceModel.create.mockRejectedValue({
       code: 11000,
@@ -187,22 +286,37 @@ describe('AttendanceService', () => {
   });
 
   it('should retrieve attendance records for the correct school and date', async () => {
-    const records = [{ studentId, date: dto.date }];
+    const records = [
+      { studentId, date: dto.date },
+    ];
 
     const exec = vi.fn().mockResolvedValue(records);
     const sort = vi.fn().mockReturnValue({ exec });
     const populate = vi.fn().mockReturnValue({ sort });
 
-    mockAttendanceModel.find.mockReturnValue({ populate });
+    mockAttendanceModel.find.mockReturnValue({
+      populate,
+    });
 
-    const result = await service.findByDate(dto.date, userId);
+    const result = await service.findByDate(
+      dto.date,
+      userId,
+    );
 
     expect(result).toEqual(records);
+
+    expect(mockSchoolModel.findById).toHaveBeenCalledWith(
+      schoolId,
+    );
+
     expect(mockAttendanceModel.find).toHaveBeenCalledWith({
       schoolId,
       date: dto.date,
     });
+
     expect(populate).toHaveBeenCalled();
-    expect(sort).toHaveBeenCalledWith({ createdAt: -1 });
+    expect(sort).toHaveBeenCalledWith({
+      createdAt: -1,
+    });
   });
 });

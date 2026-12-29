@@ -13,6 +13,7 @@ import {
 } from './schemas/school.schema.js';
 
 import { CreateSchoolDto } from './dto/create-school.dto.js';
+import { UpdateSchoolStatusDto } from './dto/update-school-status.dto.js';
 
 @Injectable()
 export class SchoolsService {
@@ -80,5 +81,16 @@ export class SchoolsService {
     }
 
     return school;
+  }
+
+  async updateStatus(
+    id: string,
+    dto: UpdateSchoolStatusDto,
+  ): Promise<SchoolDocument> {
+    const school = await this.findById(id);
+
+    school.status = dto.status;
+
+    return school.save();
   }
 }

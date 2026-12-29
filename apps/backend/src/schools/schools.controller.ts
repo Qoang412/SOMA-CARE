@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Get,
   Param,
+  Patch,
   Post,
   Req,
   UseGuards,
@@ -15,6 +16,7 @@ import { Types } from 'mongoose';
 
 import { SchoolsService } from './schools.service.js';
 import { CreateSchoolDto } from './dto/create-school.dto.js';
+import { UpdateSchoolStatusDto } from './dto/update-school-status.dto.js';
 import { UserRole } from '../users/enums/user-role.enum.js';
 
 interface AuthenticatedRequest extends Request {
@@ -70,5 +72,16 @@ export class SchoolsController {
     this.ensureAdmin(req);
 
     return this.schoolsService.findById(id);
+  }
+
+  @Patch(':id/status')
+  async updateStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateSchoolStatusDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    this.ensureAdmin(req);
+
+    return this.schoolsService.updateStatus(id, dto);
   }
 }
