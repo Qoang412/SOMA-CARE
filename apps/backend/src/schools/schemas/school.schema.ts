@@ -36,6 +36,7 @@ export class School {
   phone: string;
 
   @Prop({
+    type: String,
     required: true,
     enum: SchoolStatus,
     default: SchoolStatus.PENDING,

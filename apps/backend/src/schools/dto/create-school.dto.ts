@@ -22,6 +22,7 @@ export class CreateSchoolDto {
   address: string;
 
   @IsEmail()
+  @IsNotEmpty()
   @MaxLength(120)
   contactEmail: string;
 

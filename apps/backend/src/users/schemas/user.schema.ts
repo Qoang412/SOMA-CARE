@@ -32,6 +32,7 @@ export class User {
   phone?: string;
 
   @Prop({
+    type: String,
     required: true,
     enum: UserRole,
   })

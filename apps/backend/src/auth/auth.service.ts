@@ -39,10 +39,8 @@ export class AuthService {
       role: UserRole.STUDENT,
     });
 
-    const { passwordHash: storedHash, ...safeUser } =
-      user.toObject();
-
-    void storedHash;
+    const safeUser = user.toObject();
+    Reflect.deleteProperty(safeUser, 'passwordHash');
 
     return safeUser;
   }
@@ -73,9 +71,8 @@ export class AuthService {
 
     const accessToken = await this.jwtService.signAsync(payload);
 
-    const { passwordHash, ...safeUser } = user.toObject();
-
-    void passwordHash;
+    const safeUser = user.toObject();
+    Reflect.deleteProperty(safeUser, 'passwordHash');
 
     return {
       accessToken,

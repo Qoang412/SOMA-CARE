@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -12,11 +13,9 @@ import {
   StudentDocument,
 } from './schemas/student.schema.js';
 
-import {
-  School,
-} from '../schools/schemas/school.schema.js';
-
+import { School } from '../schools/schemas/school.schema.js';
 import { UsersService } from '../users/users.service.js';
+import { UserRole } from '../users/enums/user-role.enum.js';
 import { CreateStudentDto } from './dto/create-student.dto.js';
 
 @Injectable()
@@ -31,27 +30,85 @@ export class StudentsService {
     private readonly usersService: UsersService,
   ) {}
 
-  async create(dto: CreateStudentDto): Promise<StudentDocument> {
-    const school = await this.schoolModel
-      .findById(dto.schoolId)
-      .exec();
+  private async getAuthorizedStaff(userId: string) {
+    if (!Types.ObjectId.isValid(userId)) {
+      throw new ForbiddenException('Invalid authenticated user');
+    }
 
-    if (!school || !school.isActive) {
-      throw new NotFoundException(
-        'School not found or inactive',
+    const user = await this.usersService.findById(userId);
+
+    if (!user || !user.isActive) {
+      throw new ForbiddenException('Inactive or unavailable user');
+    }
+
+    if (
+      user.role !== UserRole.ADMIN &&
+      user.role !== UserRole.TEACHER
+    ) {
+      throw new ForbiddenException(
+        'Only teachers and administrators can manage students',
       );
     }
+
+    if (user.role === UserRole.TEACHER && !user.schoolId) {
+      throw new ForbiddenException(
+        'Your account is not assigned to a school',
+      );
+    }
+
+    return user;
+  }
+
+  async create(
+    dto: CreateStudentDto,
+    userId: string,
+  ): Promise<StudentDocument> {
+    const staff = await this.getAuthorizedStaff(userId);
+
+    let schoolId: Types.ObjectId;
+
+    if (staff.role === UserRole.TEACHER) {
+      schoolId = staff.schoolId!;
+
+      if (schoolId.toString() !== dto.schoolId) {
+        throw new ForbiddenException(
+          'You can only register students in your assigned school',
+        );
+      }
+    } else {
+      if (!Types.ObjectId.isValid(dto.schoolId)) {
+        throw new NotFoundException('Invalid school ID');
+      }
+
+      schoolId = new Types.ObjectId(dto.schoolId);
+    }
+
+    const school = await this.schoolModel
+      .findOne({ _id: schoolId, isActive: true })
+      .exec();
+
+    if (!school) {
+      throw new NotFoundException('School not found or inactive');
+    }
+
+    let guardianId: Types.ObjectId | undefined;
 
     if (dto.guardianId) {
       const guardian = await this.usersService.findById(
         dto.guardianId,
       );
 
-      if (!guardian || !guardian.isActive) {
+      if (
+        !guardian ||
+        !guardian.isActive ||
+        guardian.role !== UserRole.GUARDIAN
+      ) {
         throw new NotFoundException(
-          'Guardian not found or inactive',
+          'Active guardian account not found',
         );
       }
+
+      guardianId = new Types.ObjectId(dto.guardianId);
     }
 
     const admissionNumber = dto.admissionNumber
@@ -60,12 +117,12 @@ export class StudentsService {
 
     try {
       return await this.studentModel.create({
-        ...dto,
+        firstName: dto.firstName,
+        lastName: dto.lastName,
         admissionNumber,
-        schoolId: new Types.ObjectId(dto.schoolId),
-        guardianId: dto.guardianId
-          ? new Types.ObjectId(dto.guardianId)
-          : undefined,
+        schoolId,
+        className: dto.className,
+        guardianId,
       });
     } catch (error) {
       if (
@@ -83,20 +140,37 @@ export class StudentsService {
     }
   }
 
-  async findAll(): Promise<StudentDocument[]> {
+  async findAll(userId: string): Promise<StudentDocument[]> {
+    const staff = await this.getAuthorizedStaff(userId);
+
+    const filter =
+      staff.role === UserRole.ADMIN
+        ? {}
+        : { schoolId: staff.schoolId };
+
     return this.studentModel
-      .find()
+      .find(filter)
       .sort({ createdAt: -1 })
       .exec();
   }
 
-  async findById(id: string): Promise<StudentDocument> {
+  async findById(
+    id: string,
+    userId: string,
+  ): Promise<StudentDocument> {
+    const staff = await this.getAuthorizedStaff(userId);
+
     if (!Types.ObjectId.isValid(id)) {
       throw new NotFoundException('Invalid student ID');
     }
 
+    const filter =
+      staff.role === UserRole.ADMIN
+        ? { _id: id }
+        : { _id: id, schoolId: staff.schoolId };
+
     const student = await this.studentModel
-      .findById(id)
+      .findOne(filter)
       .exec();
 
     if (!student) {
@@ -106,14 +180,24 @@ export class StudentsService {
     return student;
   }
 
-  async deactivate(id: string): Promise<StudentDocument> {
+  async deactivate(
+    id: string,
+    userId: string,
+  ): Promise<StudentDocument> {
+    const staff = await this.getAuthorizedStaff(userId);
+
     if (!Types.ObjectId.isValid(id)) {
       throw new NotFoundException('Invalid student ID');
     }
 
+    const filter =
+      staff.role === UserRole.ADMIN
+        ? { _id: id }
+        : { _id: id, schoolId: staff.schoolId };
+
     const student = await this.studentModel
-      .findByIdAndUpdate(
-        id,
+      .findOneAndUpdate(
+        filter,
         { isActive: false },
         { new: true, runValidators: true },
       )

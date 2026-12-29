@@ -39,8 +39,11 @@ export class SchoolsService {
 
     try {
       return await this.schoolModel.create({
-        ...dto,
+        name: dto.name,
         schoolCode,
+        address: dto.address,
+        contactEmail: dto.contactEmail,
+        phone: dto.phone,
         registeredBy,
       });
     } catch (error) {
