@@ -195,11 +195,17 @@ export class AttendanceService {
     );
 
     const school = await this.schoolModel
-      .findById(schoolId)
+      .findOne({
+        _id: schoolId,
+        isActive: true,
+        status: SchoolStatus.APPROVED,
+      })
       .exec();
 
     if (!school) {
-      throw new NotFoundException('School not found');
+      throw new ForbiddenException(
+        'Attendance is only accessible for active, approved schools',
+      );
     }
 
     return this.attendanceModel

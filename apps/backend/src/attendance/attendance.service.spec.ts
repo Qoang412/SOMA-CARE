@@ -275,6 +275,18 @@ describe('AttendanceService', () => {
 
     expect(mockAttendanceModel.create).not.toHaveBeenCalled();
   });
+  it('should reject attendance retrieval for an inactive or unapproved school', async () => {
+    mockSchoolModel.findOne.mockReturnValue({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+
+    await expect(
+      service.findByDate(dto.date, userId),
+    ).rejects.toThrow(ForbiddenException);
+
+    expect(mockAttendanceModel.find).not.toHaveBeenCalled();
+  });
+
   it('should reject duplicate attendance records', async () => {
     mockAttendanceModel.create.mockRejectedValue({
       code: 11000,
@@ -305,9 +317,13 @@ describe('AttendanceService', () => {
 
     expect(result).toEqual(records);
 
-    expect(mockSchoolModel.findById).toHaveBeenCalledWith(
-      schoolId,
-    );
+    expect(mockSchoolModel.findOne).toHaveBeenCalledWith({
+      _id: schoolId,
+      isActive: true,
+      status: SchoolStatus.APPROVED,
+    });
+
+    expect(mockSchoolModel.findById).not.toHaveBeenCalled();
 
     expect(mockAttendanceModel.find).toHaveBeenCalledWith({
       schoolId,
