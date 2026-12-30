@@ -335,4 +335,98 @@ describe('AttendanceService', () => {
       createdAt: -1,
     });
   });
+
+  it('should reject an invalid authenticated user ID', async () => {
+    await expect(
+      service.create(dto, 'invalid-user-id'),
+    ).rejects.toThrow(ForbiddenException);
+
+    expect(mockUsersService.findById).not.toHaveBeenCalled();
+  });
+
+  it('should reject an unavailable authenticated user', async () => {
+    mockUsersService.findById.mockResolvedValue(null);
+
+    await expect(
+      service.create(dto, userId),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('should reject an invalid student ID', async () => {
+    await expect(
+      service.create(
+        { ...dto, studentId: 'invalid-student-id' },
+        userId,
+      ),
+    ).rejects.toThrow(NotFoundException);
+
+    expect(mockStudentModel.findOne).not.toHaveBeenCalled();
+    expect(mockAttendanceModel.create).not.toHaveBeenCalled();
+  });
+
+  it('should reject an invalid administrator school ID', async () => {
+    mockUsersService.findById.mockResolvedValue({
+      ...mockStaff,
+      role: UserRole.ADMIN,
+      schoolId: undefined,
+    });
+
+    await expect(
+      service.create(
+        { ...dto, schoolId: 'invalid-school-id' },
+        userId,
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(mockSchoolModel.findOne).not.toHaveBeenCalled();
+  });
+
+  it('should allow a teacher to explicitly request their assigned school', async () => {
+    await expect(
+      service.create(
+        { ...dto, schoolId: schoolId.toString() },
+        userId,
+      ),
+    ).resolves.toBeDefined();
+
+    expect(mockAttendanceModel.create).toHaveBeenCalled();
+  });
+
+  it('should reject dates that do not use YYYY-MM-DD format', async () => {
+    await expect(
+      service.create(
+        { ...dto, date: '29-12-2026' },
+        userId,
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(mockAttendanceModel.create).not.toHaveBeenCalled();
+  });
+
+  it('should reject students attempting to retrieve attendance', async () => {
+    mockUsersService.findById.mockResolvedValue({
+      ...mockStaff,
+      role: UserRole.STUDENT,
+    });
+
+    await expect(
+      service.findByDate(dto.date, userId),
+    ).rejects.toThrow(ForbiddenException);
+
+    expect(mockAttendanceModel.find).not.toHaveBeenCalled();
+  });
+
+  it('should reject teachers retrieving attendance from another school', async () => {
+    await expect(
+      service.findByDate(
+        dto.date,
+        userId,
+        '650000000000000000000004',
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    expect(mockSchoolModel.findOne).not.toHaveBeenCalled();
+    expect(mockAttendanceModel.find).not.toHaveBeenCalled();
+  });
+
 });
