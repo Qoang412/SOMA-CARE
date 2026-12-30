@@ -10,6 +10,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { StudentsModule } from './students/students.module.js';
 import { SchoolsModule } from './schools/schools.module.js';
 import { AttendanceModule } from './attendance/attendance.module.js';
+import { GuardiansModule } from './guardians/guardians.module.js';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { AttendanceModule } from './attendance/attendance.module.js';
 
     SchoolsModule,
     AttendanceModule,
+    GuardiansModule,
   ],
   controllers: [AppController],
   providers: [AppService],
